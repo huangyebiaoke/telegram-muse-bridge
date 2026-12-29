@@ -15,7 +15,7 @@ Muse 就能在 Telegram 里实时收发消息，也能主动给你推送提醒�
 把这句话发给你的 Muse：
 
 ```
-帮我用 telegram-muse-bridge 把 Telegram 接入你
+帮我用 https://github.com/huangyebiaoke/telegram-muse-bridge 把 Telegram 接入你
 ```
 
 它会按仓库根目录的 [`AGENTS.md`](AGENTS.md) 自己完成部署，你只需要
