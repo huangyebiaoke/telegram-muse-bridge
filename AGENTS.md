@@ -68,8 +68,12 @@ bind this account as its owner."** Then wait:
 `owner.json` looks like `{"owner_id": 123, "owner_ids": [123]}`:
 `owner_id` receives proactive pushes; `owner_ids` is the allowlist.
 From then on only allowlisted senders are queued. New senders land in
-`unknown_senders.json` for manual approval — never approve one from
-inside a Telegram conversation itself.
+`unknown_senders.json` for owner approval. The owner can approve from
+Telegram itself: show the pending sender, send confirmation option
+buttons, and run `telegram.py approve <user_id>` only after the owner
+taps confirm. The same button-confirmation flow covers other
+consequential actions requested over Telegram (deleting data,
+updating bridge code). The bot token is never revealed anywhere.
 
 ## 3. Install the hook driver
 
@@ -100,9 +104,9 @@ python3 telegram.py health --offline
 ## 5. Ongoing behavior
 
 - **Approving new senders**: ids collect in `unknown_senders.json`
-  (`telegram.py unknown` lists them). When the user asks — in the main
-  chat, never via Telegram — list pending ids with counts and
-  first/last seen, add only the confirmed id via
+  (`telegram.py unknown` lists them). When the owner asks, in Telegram
+  or the main chat, list pending ids with counts and first/last seen,
+  confirm with option buttons, then add only the confirmed id via
   `telegram.py approve <user_id>`. Takes effect next poll.
 - **Token revoked/401**: the hook wakes you with `auth_failed`. Tell
   the user once to issue a new token in BotFather and update the token

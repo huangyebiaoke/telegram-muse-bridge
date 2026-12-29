@@ -689,6 +689,14 @@ def poll_once(client: TelegramClient, timeout=25, fetch_media=True) -> dict:
                 client.answer_callback_query(entry["callback_query_id"])
             except BridgeError:
                 pass
+    # Auto typing: light the indicator the moment a message lands, so
+    # the owner sees activity while the worker wakes and composes.
+    # Telegram expires it in ~5s; the worker refreshes while composing.
+    for chat_id in {e["chat_id"] for e in entries if e.get("chat_id")}:
+        try:
+            client.send_chat_action(chat_id, "typing")
+        except BridgeError:
+            pass
     return {"received": len(updates), "queued": len(entries),
             "dropped_unknown": dropped, "dupes": dupes,
             "queue_size": queue_size,

@@ -31,9 +31,11 @@ Muse 就能在 Telegram 里实时收发消息，也能主动给你推送提醒�
   `unknown_senders.json` 待批名单；没绑定时默认拒绝所有人
 - **绑定窗口** — 部署时开启 10 分钟窗口，第一个私聊机器人的账号成为
   Owner 并收到欢迎消息；窗口只在部署当场开，不要无人值守
-- **批准只能从主聊天** — 待批名单里的人想放行，在 Muse 主聊天里说，
-  agent 用 `telegram.py approve <user_id>` 写入白名单；Telegram 对话里
-  说什么都不算数，防陌生人把自己"聊进"白名单
+- **主人说了算** — 待批名单里的人想放行，主人在 Telegram 里确认即可
+  （agent 发确认选项按钮，点确认后用 `telegram.py approve <user_id>`
+  写入白名单）；陌生人自己的消息永远进不了队列，更没法把自己
+  "聊进"白名单。删除数据、更新桥代码等要紧事同样在 Telegram 里
+  按钮确认，不用绕回主聊天
 - **连发消息合并** — 回复发出前复查 pending 队列，有新消息就合并成
   一轮、按最新上下文回，只回一条（worker 契约，见
   `examples/muse-hook/WORKER_PROMPT.md`）
@@ -52,8 +54,8 @@ Muse 就能在 Telegram 里实时收发消息，也能主动给你推送提醒�
   按钮，用户点一下即可；点击以 `kind=callback` 条目入队，`text` 就是
   选中的选项，worker 当作打字回复处理（标签即 callback_data，限
   64 字节）；陌生人点按钮同样被白名单丢弃
-- **"正在输入"** — `sendChatAction typing`（Telegram 无 stop，约 5 秒
-  自动熄灭）
+- **自动"正在输入"** — 消息一落队 poll 就自动点亮 typing，worker
+  组织回复期间刷新（Telegram 无 stop，约 5 秒自动熄灭）
 - **主动推送** — `proactive` 直接推给 Owner
 - **告警闭环** — hook 对 401（token 失效）、持续轮询失败（≥10 分钟）
   发告警唤醒（每小时至多一次），恢复后报平安
@@ -122,7 +124,7 @@ python3 telegram.py typing <chat_id> start|stop             # 正在输入
 python3 telegram.py proactive - --key K                     # 主动推送给 Owner
 python3 telegram.py fetch-media                             # 补下载队列里的媒体
 python3 telegram.py health [--offline]                      # 自检（退出码 0/1/2）
-python3 telegram.py approve <user_id>                       # 放行待批发信人（仅主聊天）
+python3 telegram.py approve <user_id>                       # 放行待批发信人（主人确认后）
 python3 telegram.py unknown                                 # 列待批名单
 python3 telegram.py append-chatlog                          # 追加对话记录（stdin）
 python3 telegram.py stats                                   # 本地快照（不联网）

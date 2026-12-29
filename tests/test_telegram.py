@@ -44,6 +44,11 @@ class FakeClient(tg.TelegramClient):
         self.sent.append((chat_id, text, options))
         return {"message_id": len(self.sent)}
 
+    def send_chat_action(self, chat_id, action="typing"):
+        self.typing = getattr(self, "typing", [])
+        self.typing.append((chat_id, action))
+        return True
+
     def answer_callback_query(self, callback_query_id):
         self.answered = getattr(self, "answered", [])
         self.answered.append(callback_query_id)
@@ -347,6 +352,12 @@ class TestInlineOptions(BridgeTestCase):
         self.assertEqual(entry["text"], "好")
         self.assertEqual(entry["button_message_text"], "选一个")
         self.assertEqual(client.answered, ["q1"])
+
+    def test_auto_typing_on_queued_message(self):
+        self.bind_owner()
+        client = FakeClient([[make_update(9, text="hi")]])
+        tg.poll_once(client)
+        self.assertEqual(client.typing, [(111, "typing")])
 
     def test_callback_from_unknown_dropped(self):
         self.bind_owner()
