@@ -1,0 +1,8 @@
+data/
+token
+*.json
+!examples/**/*.json
+__pycache__/
+*.pyc
+chatlog*.md
+media/
