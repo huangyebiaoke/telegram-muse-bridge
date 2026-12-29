@@ -38,11 +38,16 @@ class FakeClient(tg.TelegramClient):
     def get_updates(self, offset=None, timeout=25):
         return self.batches.pop(0) if self.batches else []
 
-    def send_message(self, chat_id, text):
+    def send_message(self, chat_id, text, options=None):
         if self.fail_send:
             raise self.fail_send
-        self.sent.append((chat_id, text))
+        self.sent.append((chat_id, text, options))
         return {"message_id": len(self.sent)}
+
+    def answer_callback_query(self, callback_query_id):
+        self.answered = getattr(self, "answered", [])
+        self.answered.append(callback_query_id)
+        return True
 
     def send_media(self, kind, chat_id, path, caption=None):
         if self.fail_send:
@@ -306,6 +311,49 @@ class TestClientTransport(unittest.TestCase):
         self.assertIn(b'name="chat_id"', body)
         self.assertIn(b'filename="a.jpg"', body)
         self.assertTrue(ctype.startswith("multipart/form-data; boundary="))
+
+
+def make_callback(update_id, user_id=111, chat_id=111, data="好",
+                  query_id="q1", button_message_id=50):
+    return {"update_id": update_id, "callback_query": {
+        "id": query_id,
+        "from": {"id": user_id, "username": f"u{user_id}"},
+        "data": data,
+        "message": {"message_id": button_message_id, "date": 1700000000,
+                    "chat": {"id": chat_id, "type": "private"},
+                    "text": "选一个"},
+    }}
+
+
+class TestInlineOptions(BridgeTestCase):
+    def test_send_with_options_passes_labels(self):
+        self.bind_owner()
+        client = FakeClient()
+        tg.send_text(client, 111, "选一个", key="k1", options=["好", "不用"])
+        self.assertEqual(client.sent[0][2], ["好", "不用"])
+
+    def test_option_too_long_rejected(self):
+        client = FakeClient()
+        with self.assertRaises(tg.BridgeError):
+            tg.send_text(client, 111, "x", options=["选" * 30])
+
+    def test_callback_tap_queued_and_answered(self):
+        self.bind_owner()
+        client = FakeClient([[make_callback(7, data="好")]])
+        result = tg.poll_once(client)
+        self.assertEqual(result["queued"], 1)
+        entry = self.queue_messages()[0]
+        self.assertEqual(entry["kind"], "callback")
+        self.assertEqual(entry["text"], "好")
+        self.assertEqual(entry["button_message_text"], "选一个")
+        self.assertEqual(client.answered, ["q1"])
+
+    def test_callback_from_unknown_dropped(self):
+        self.bind_owner()
+        client = FakeClient([[make_callback(8, user_id=999)]])
+        result = tg.poll_once(client)
+        self.assertEqual(result["queued"], 0)
+        self.assertEqual(result["dropped_unknown"], 1)
 
 
 class TestHealthStats(BridgeTestCase):

@@ -48,6 +48,10 @@ Muse 就能在 Telegram 里实时收发消息，也能主动给你推送提醒�
   路径（不内置转写）
 - **引用还原** — 回复引用消息时，队列条目带 `reply_to_text` 原文
 - **长消息分段** — 超过 4096 字符自动按段落/空格切分发送
+- **确认选项按钮** — `send --option "好" --option "不用"` 发内联键盘
+  按钮，用户点一下即可；点击以 `kind=callback` 条目入队，`text` 就是
+  选中的选项，worker 当作打字回复处理（标签即 callback_data，限
+  64 字节）；陌生人点按钮同样被白名单丢弃
 - **"正在输入"** — `sendChatAction typing`（Telegram 无 stop，约 5 秒
   自动熄灭）
 - **主动推送** — `proactive` 直接推给 Owner

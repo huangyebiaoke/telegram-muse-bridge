@@ -37,25 +37,31 @@ Paths (from the hook deployment env):
 6. **Typing**: light it while composing
    (`telegram.py typing <chat_id> start`), refresh if composing takes
    >30s. Telegram's indicator expires on its own; `stop` is a no-op.
-7. **Burst merge**: before sending, re-check `telegram-pending.json`.
+7. **Confirmation options**: when the owner faces a bounded choice,
+   send inline buttons instead of asking them to type:
+   `telegram.py send <chat_id> - --key <message_id> --option "好" --option "不用"`
+   (repeat `--option` per choice, label max 64 bytes). The tap returns
+   as a queue entry with `kind="callback"` and `text` = the chosen
+   label; treat it exactly like a typed reply to that question.
+8. **Burst merge**: before sending, re-check `telegram-pending.json`.
    If newer messages arrived while you composed, claim and merge them,
    re-compose against the newest context. Max 3 rounds. One composed
    response per burst — never one reply per incoming message. Short
    sentences, conclusion first, plain words; 2–3 short bubbles only
    when the content naturally segments.
-8. **Send with an idempotency key**: pass the batch's first
+9. **Send with an idempotency key**: pass the batch's first
    `message_id` as `--key` (suffix `-1`, `-2`, … per bubble):
    `printf %s "$text" | telegram.py send <chat_id> - --key <message_id>`.
    `SEND_ALREADY_SENT` means an earlier invocation already sent it —
    do not resend. `SEND_UNCERTAIN` means delivery is unknown — do NOT
    retry; note it in the chatlog and move on. Never manually retry a
    failed send with a fresh key to "make sure".
-9. **Chatlog**: append the exchange via
+10. **Chatlog**: append the exchange via
    `telegram.py append-chatlog` (stdin), one or two lines per side.
    Never print the bot token, owner ids beyond need, or raw queue JSON
    into the chatlog or your report.
-10. **Cleanup**: delete `telegram-processing.json`.
-11. **Stay warm**: run `examples/muse-hook/telegram-warm-wait.sh`.
+11. **Cleanup**: delete `telegram-processing.json`.
+12. **Stay warm**: run `examples/muse-hook/telegram-warm-wait.sh`.
     On `NEW_MESSAGES`, loop back to step 1 without re-reading memory
     files. On `IDLE_TIMEOUT` / `TOTAL_CAP`, end the turn quietly.
 

@@ -248,13 +248,23 @@ class TelegramClient:
         )
 
     def get_updates(self, offset=None, timeout=25):
-        params = {"timeout": timeout, "allowed_updates": ["message"]}
+        params = {"timeout": timeout,
+                  "allowed_updates": ["message", "callback_query"]}
         if offset is not None:
             params["offset"] = offset
         return self.call("getUpdates", params, timeout=timeout + 15) or []
 
-    def send_message(self, chat_id, text):
-        return self.call("sendMessage", {"chat_id": chat_id, "text": text})
+    def send_message(self, chat_id, text, options=None):
+        params = {"chat_id": chat_id, "text": text}
+        if options:
+            params["reply_markup"] = {"inline_keyboard": [
+                [{"text": label, "callback_data": label}] for label in options
+            ]}
+        return self.call("sendMessage", params)
+
+    def answer_callback_query(self, callback_query_id):
+        return self.call("answerCallbackQuery",
+                         {"callback_query_id": callback_query_id})
 
     def send_chat_action(self, chat_id, action="typing"):
         return self.call("sendChatAction", {"chat_id": chat_id, "action": action})
@@ -515,6 +525,36 @@ def normalize_message(update: dict) -> dict | None:
     return entry
 
 
+def normalize_callback(update: dict) -> dict | None:
+    """Inline-keyboard button tap -> queue entry (kind='callback').
+
+    text carries the button's callback_data, which for this bridge is
+    the option label itself, so the worker reads it like a typed reply.
+    """
+    query = update.get("callback_query")
+    if not query:
+        return None
+    message = query.get("message") or {}
+    chat = message.get("chat") or {}
+    sender = query.get("from") or {}
+    return {
+        "message_id": f"cb-{query.get('id')}",
+        "update_id": update.get("update_id"),
+        "chat_id": chat.get("id"),
+        "chat_type": chat.get("type"),
+        "from_user_id": sender.get("id"),
+        "from_username": sender.get("username"),
+        "kind": "callback",
+        "text": query.get("data"),
+        "caption": None,
+        "date": message.get("date"),
+        "received_at": now_iso(),
+        "callback_query_id": query.get("id"),
+        "button_message_id": message.get("message_id"),
+        "button_message_text": message.get("text"),
+    }
+
+
 def media_dest(entry: dict) -> Path:
     ext = ""
     name = entry.get("media_file_name") or ""
@@ -610,7 +650,7 @@ def poll_once(client: TelegramClient, timeout=25, fetch_media=True) -> dict:
         if uid in seen_updates:
             dupes += 1
             continue
-        entry = normalize_message(update)
+        entry = normalize_message(update) or normalize_callback(update)
         if entry is None:
             continue
         msg_key = f"{entry['chat_id']}:{entry['message_id']}"
@@ -618,8 +658,8 @@ def poll_once(client: TelegramClient, timeout=25, fetch_media=True) -> dict:
             dupes += 1
             continue
         if not is_allowlisted(entry["from_user_id"]):
-            message = update.get("message") or {}
-            record_unknown(message.get("from") or {}, entry["chat_id"])
+            source = update.get("message") or update.get("callback_query") or {}
+            record_unknown(source.get("from") or {}, entry["chat_id"])
             dropped += 1
             seen_updates.add(uid)
             seen_messages.add(msg_key)
@@ -642,6 +682,13 @@ def poll_once(client: TelegramClient, timeout=25, fetch_media=True) -> dict:
     if max_update_id is not None:
         save_offset(max_update_id + 1)
     record_poll_status(True)
+    # Stop the button spinner now that taps are safely queued.
+    for entry in entries:
+        if entry.get("callback_query_id"):
+            try:
+                client.answer_callback_query(entry["callback_query_id"])
+            except BridgeError:
+                pass
     return {"received": len(updates), "queued": len(entries),
             "dropped_unknown": dropped, "dupes": dupes,
             "queue_size": queue_size,
@@ -811,7 +858,12 @@ def _finish_ledger(key, status, error):
             write_json_atomic(ledger_path(), ledger)
 
 
-def send_text(client, chat_id, text, key=None):
+def send_text(client, chat_id, text, key=None, options=None):
+    for label in options or []:
+        if len(label.encode("utf-8")) > 64:
+            raise BridgeError(
+                "OPTION_TOO_LONG: inline button labels are callback_data, "
+                "max 64 bytes; shorten the option")
     if not text or not text.strip():
         raise BridgeError("EMPTY_TEXT: refusing to send an empty message")
     if text.lstrip().startswith("--"):
@@ -821,9 +873,11 @@ def send_text(client, chat_id, text, key=None):
     results = []
     for i, chunk in enumerate(chunks):
         chunk_key = key if len(chunks) == 1 else f"{key}#{i + 1}" if key else None
+        chunk_options = options if i == len(chunks) - 1 else None
         status, result = send_with_ledger(
             client, "text", chat_id, chunk,
-            lambda c=chunk: client.send_message(chat_id, c), key=chunk_key)
+            lambda c=chunk, o=chunk_options: client.send_message(
+                chat_id, c, options=o), key=chunk_key)
         results.append((status, result))
         if status == "SEND_ALREADY_SENT" and len(chunks) == 1:
             return status, result
@@ -958,6 +1012,9 @@ def build_parser() -> argparse.ArgumentParser:
     s.add_argument("chat_id", type=int)
     s.add_argument("text")
     s.add_argument("--key")
+    s.add_argument("--option", action="append", default=[],
+                   help="inline button label (repeatable); tap comes back "
+                        "as a kind=callback queue entry")
 
     for name, kind in (("send-photo", "photo"), ("send-file", "document"),
                        ("send-video", "video")):
@@ -974,6 +1031,8 @@ def build_parser() -> argparse.ArgumentParser:
     pr = sub.add_parser("proactive", help="push text to the owner (stdin)")
     pr.add_argument("text", nargs="?", default="-")
     pr.add_argument("--key")
+    pr.add_argument("--option", action="append", default=[],
+                   help="inline button label (repeatable)")
 
     sub.add_parser("fetch-media", help="download pending media in queue")
     h = sub.add_parser("health", help="self-check (exit 0/1/2)")
@@ -1034,7 +1093,8 @@ def main(argv=None) -> int:
             return daemon(client, timeout=args.timeout)
         if args.cmd == "send":
             status, _ = send_text(client, args.chat_id,
-                                  _read_stdin_text(args.text), key=args.key)
+                                  _read_stdin_text(args.text), key=args.key,
+                                  options=args.option or None)
             print(status)
             return 0
         if args.cmd in ("send-photo", "send-file", "send-video"):
@@ -1057,7 +1117,8 @@ def main(argv=None) -> int:
             if not ids:
                 raise BridgeError("NOT_BOUND: run bind first")
             status, _ = send_text(client, load_owner().get("owner_id", ids[0]),
-                                  _read_stdin_text(args.text), key=args.key)
+                                  _read_stdin_text(args.text), key=args.key,
+                                  options=args.option or None)
             print(status)
             return 0
         if args.cmd == "fetch-media":
